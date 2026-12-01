@@ -1,0 +1,11 @@
+[Unit]
+Description=Host canlilik kaydi (5 sn, fsync) - kayitsiz reset teshisi
+After=local-fs.target
+
+[Service]
+ExecStart=/usr/local/sbin/canlilik.sh
+Restart=always
+Nice=-5
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,60 @@
+#!/usr/bin/python3
+# -*- coding: utf-8 -*-
+# Misafir VM'lerin koprü portlarini birbirinden izole eder (L2 izolasyon).
+#
+# NEDEN: CloudStack guvenlik gruplari L2 izolasyonu SAGLAMAZ. Olculdu: farkli
+# gruplardaki iki VM birbirine ping atamiyor ama ARP serbestce geciyor; komsunun
+# MAC'i cozuluyor ve subnet taranabiliyor. Kiracilar arasi gercek ayrim icin
+# koprude port izolasyonu gerekiyor: `bridge link set dev <tap> isolated on`.
+# Izole portlar birbirini GORMEZ ama izole OLMAYAN portu (uplink/ag gecidi) gorur,
+# yani internet ve yonlendirme calismaya devam eder.
+#
+# NEDEN AYRI DOSYA: /etc/libvirt/hooks/qemu CloudStack'in kendi (Apache lisansli)
+# kancasi; paket guncellemesi onu ezer. libvirt 6.5+ ayni kancanin `.d` dizinindeki
+# betikleri de calistirdigi icin buraya koyuluyor — CloudStack'inki bozulmadan kalir.
+#
+# YALNIZCA i-* : sistem VM'leri (r-router, s-secondary storage, v-console proxy)
+# ve uplink izole EDILMEMELI; edilirse DHCP, konsol ve ag gecidi biter.
+#
+# virsh CAGRILMAZ: kanca libvirtd icinden calisir, virsh cagrisi libvirtd'yi kilitler.
+# Arayuz adlari stdin'e verilen domain XML'inden okunur.
+
+import subprocess
+import sys
+import xml.etree.ElementTree as ET
+
+
+def main():
+    if len(sys.argv) < 3:
+        return
+    misafir, islem = sys.argv[1], sys.argv[2]
+
+    # Tap aygitlari ancak VM basladiktan sonra kopruye baglanir.
+    if islem not in ("started", "reconnect"):
+        return
+
+    # Sistem VM'leri disarida: r- (virtual router), s- (secondary storage), v- (console proxy)
+    if not misafir.startswith("i-"):
+        return
+
+    try:
+        kok = ET.fromstring(sys.stdin.read())
+    except Exception:
+        return
+
+    for arayuz in kok.findall("./devices/interface"):
+        hedef = arayuz.find("target")
+        kopru = arayuz.find("source")
+        if hedef is None:
+            continue
+        ad = hedef.get("dev")
+        if not ad:
+            continue
+        # cloud0 (link-local yonetim koprusu) izole edilmez; yalnizca misafir agi.
+        if kopru is not None and kopru.get("bridge") == "cloud0":
+            continue
+        subprocess.call(["bridge", "link", "set", "dev", ad, "isolated", "on"])
+
+
+if __name__ == "__main__":
+    main()

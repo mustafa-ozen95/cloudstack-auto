@@ -1,0 +1,478 @@
+{
+ "accounts": [],
+ "backupofferings": [],
+ "backuprepositories": [],
+ "clusters": [
+  {
+   "arch": "x86_64",
+   "clustertype": "CloudManaged",
+   "details": {
+    "cluster.memory.allocated.capacity.disablethreshold": "0.90",
+    "cpuOvercommitRatio": "4",
+    "memoryOvercommitRatio": "1.25"
+   },
+   "hypervisortype": "KVM",
+   "name": "cluster1",
+   "podname": "pod1"
+  }
+ ],
+ "configurations": {
+  "backup.framework.enabled": "true",
+  "backup.framework.provider.plugin": "nas",
+  "ca.plugin.root.auth.strictness": "true",
+  "cluster.memory.allocated.capacity.disablethreshold": "0.90",
+  "dynamic.apichecker.enabled": "true",
+  "enable.dynamic.scale.vm": "true",
+  "force.ha": "true",
+  "host": "192.0.2.10",
+  "kvm.storage.online.migration.wait": "10800",
+  "max.template.iso.size": "500",
+  "nas.backup.full.every": "7",
+  "nas.backup.incremental.enabled": "true",
+  "vm.disk.stats.interval": "60",
+  "vm.min.cpu.speed.equals.cpu.speed.divided.by.cpu.overprovisioning.factor": "false",
+  "vm.min.memory.equals.memory.divided.by.mem.overprovisioning.factor": "false",
+  "vm.network.stats.interval": "60",
+  "vm.serviceoffering.cpu.cores.max": "32",
+  "vm.serviceoffering.ram.size.max": "65536",
+  "vm.stats.interval": "30000"
+ },
+ "diskofferings": [],
+ "imagestores": [
+  {
+   "name": "secondary1",
+   "protocol": "nfs",
+   "providername": "NFS",
+   "url": "nfs://192.0.2.10/export/secondary"
+  }
+ ],
+ "isos": [
+  {
+   "arch": "x86_64",
+   "bootable": true,
+   "displaytext": "AlmaLinux 9",
+   "isextractable": false,
+   "isfeatured": false,
+   "ispublic": false,
+   "name": "AlmaLinux 9",
+   "ostypename": "AlmaLinux 9",
+   "url": "https://repo.almalinux.org/almalinux/9/isos/x86_64/AlmaLinux-9-latest-x86_64-boot.iso"
+  },
+  {
+   "arch": "x86_64",
+   "bootable": true,
+   "displaytext": "AlmaLinux 10",
+   "isextractable": false,
+   "isfeatured": false,
+   "ispublic": false,
+   "name": "AlmaLinux 10",
+   "ostypename": "AlmaLinux 10",
+   "url": "https://repo.almalinux.org/almalinux/10/isos/x86_64/AlmaLinux-10-latest-x86_64-boot.iso"
+  },
+  {
+   "arch": "x86_64",
+   "bootable": true,
+   "displaytext": "Rocky Linux 9",
+   "isextractable": false,
+   "isfeatured": false,
+   "ispublic": false,
+   "name": "Rocky Linux 9",
+   "ostypename": "Rocky Linux 9",
+   "url": "https://dl.rockylinux.org/pub/rocky/9/isos/x86_64/Rocky-9-latest-x86_64-boot.iso"
+  },
+  {
+   "arch": "x86_64",
+   "bootable": true,
+   "displaytext": "Rocky Linux 10",
+   "isextractable": false,
+   "isfeatured": false,
+   "ispublic": false,
+   "name": "Rocky Linux 10",
+   "ostypename": "Other Linux (64-bit)",
+   "url": "https://dl.rockylinux.org/pub/rocky/10/isos/x86_64/Rocky-10-latest-x86_64-boot.iso"
+  },
+  {
+   "arch": "x86_64",
+   "bootable": true,
+   "displaytext": "Ubuntu 24.04 LTS",
+   "isextractable": false,
+   "isfeatured": false,
+   "ispublic": false,
+   "name": "Ubuntu 24.04 LTS",
+   "ostypename": "Ubuntu 24.04 LTS",
+   "url": "https://releases.ubuntu.com/24.04/ubuntu-24.04.4-live-server-amd64.iso"
+  },
+  {
+   "arch": "x86_64",
+   "bootable": true,
+   "displaytext": "Ubuntu 26.04 LTS",
+   "isextractable": false,
+   "isfeatured": false,
+   "ispublic": false,
+   "name": "Ubuntu 26.04 LTS",
+   "ostypename": "Other Ubuntu (64-bit)",
+   "url": "https://releases.ubuntu.com/26.04/ubuntu-26.04.1-live-server-amd64.iso"
+  },
+  {
+   "arch": "x86_64",
+   "bootable": true,
+   "displaytext": "Debian 12",
+   "isextractable": false,
+   "isfeatured": false,
+   "ispublic": false,
+   "name": "Debian 12",
+   "ostypename": "Debian GNU/Linux 12 (64-bit)",
+   "url": "https://gemmei.ftp.acc.umu.se/cdimage/archive/12.11.0/amd64/iso-cd/debian-12.11.0-amd64-netinst.iso"
+  },
+  {
+   "arch": "x86_64",
+   "bootable": true,
+   "displaytext": "Debian 11",
+   "isextractable": false,
+   "isfeatured": false,
+   "ispublic": false,
+   "name": "Debian 11",
+   "ostypename": "Other Linux (64-bit)",
+   "url": "https://gemmei.ftp.acc.umu.se/cdimage/archive/11.11.0/amd64/iso-cd/debian-11.11.0-amd64-netinst.iso"
+  },
+  {
+   "arch": "x86_64",
+   "bootable": true,
+   "displaytext": "Debian 13",
+   "isextractable": false,
+   "isfeatured": false,
+   "ispublic": false,
+   "name": "Debian 13",
+   "ostypename": "Other Linux (64-bit)",
+   "url": "https://gemmei.ftp.acc.umu.se/debian-cd/current/amd64/iso-cd/debian-13.6.0-amd64-netinst.iso"
+  },
+  {
+   "arch": "x86_64",
+   "bootable": true,
+   "displaytext": "Windows Server 2022 (Evaluation, 180 gun)",
+   "isextractable": false,
+   "isfeatured": false,
+   "ispublic": true,
+   "name": "Windows Server 2022",
+   "ostypename": "Windows Server 2022 (64-bit)",
+   "url": "https://software-static.download.prss.microsoft.com/sg/download/888969d5-f34g-4e03-ac9d-1f9786c66749/SERVER_EVAL_x64FRE_en-us.iso"
+  }
+ ],
+ "meta": {
+  "collected": "example",
+  "management_ip": "192.0.2.10",
+  "version": "4.23.0.0"
+ },
+ "networkofferings": [
+  {
+   "availability": "Optional",
+   "conservemode": true,
+   "displaytext": "SharedSG-ConfigDrive",
+   "egressdefaultpolicy": true,
+   "forvpc": false,
+   "guestiptype": "Shared",
+   "internetprotocol": "IPv4",
+   "ispersistent": false,
+   "name": "SharedSG-ConfigDrive",
+   "services": {
+    "Dhcp": [
+     "VirtualRouter"
+    ],
+    "Dns": [
+     "VirtualRouter"
+    ],
+    "SecurityGroup": [
+     "SecurityGroupProvider"
+    ],
+    "UserData": [
+     "ConfigDrive"
+    ]
+   },
+   "specifyipranges": true,
+   "specifyvlan": true,
+   "state": "Enabled",
+   "traffictype": "Guest"
+  }
+ ],
+ "networks": [
+  {
+   "acltype": "Domain",
+   "displaytext": "shared-1",
+   "dns1": "1.1.1.1",
+   "dns2": "8.8.8.8",
+   "domain": "ROOT",
+   "gateway": "192.0.2.1",
+   "ipranges": [
+    {
+     "endip": "192.0.2.200",
+     "gateway": "192.0.2.1",
+     "netmask": "255.255.255.0",
+     "startip": "192.0.2.101"
+    }
+   ],
+   "name": "shared-1",
+   "netmask": "255.255.255.0",
+   "networkdomain": "ROOT",
+   "networkofferingname": "SharedSG-ConfigDrive",
+   "type": "Shared",
+   "vlan": "untagged"
+  }
+ ],
+ "not_portable": [],
+ "physicalnetworks": [
+  {
+   "broadcastdomainrange": "ZONE",
+   "isolationmethods": "VLAN",
+   "name": "physnet1",
+   "providers": [
+    "BaremetalPxeProvider",
+    "ConfigDrive",
+    "Netris",
+    "SecurityGroupProvider",
+    "VirtualRouter"
+   ],
+   "traffictypes": [
+    {
+     "kvmnetworklabel": "cloudbr0",
+     "traffictype": "Guest"
+    },
+    {
+     "kvmnetworklabel": "cloudbr0",
+     "traffictype": "Management"
+    },
+    {
+     "kvmnetworklabel": "cloudbr0",
+     "traffictype": "Storage"
+    },
+    {
+     "kvmnetworklabel": "cloudbr0",
+     "traffictype": "Public"
+    }
+   ],
+   "vlan": "100-200"
+  }
+ ],
+ "pods": [
+  {
+   "gateway": "192.0.2.1",
+   "ipranges": [
+    {
+     "endip": "192.0.2.79",
+     "startip": "192.0.2.60"
+    }
+   ],
+   "name": "pod1",
+   "netmask": "255.255.255.0"
+  }
+ ],
+ "roles": [],
+ "securitygroups": [
+  {
+   "description": "Default Security Group",
+   "egress": [],
+   "ingress": [
+    {
+     "cidr": "0.0.0.0/0",
+     "endport": 0,
+     "protocol": "all",
+     "startport": 0
+    },
+    {
+     "cidr": "::/0",
+     "endport": 0,
+     "protocol": "all",
+     "startport": 0
+    }
+   ],
+   "name": "default"
+  }
+ ],
+ "serviceofferings": [
+  {
+   "cpunumber": 2,
+   "cpuspeed": 2000,
+   "displaytext": "2 vCPU, 2 GB",
+   "dynamicscalingenabled": true,
+   "iscustomized": false,
+   "isvolatile": false,
+   "limitcpuuse": false,
+   "memory": 2048,
+   "name": "small-2c2g",
+   "offerha": true,
+   "provisioningtype": "thin",
+   "rootdisksize": 0,
+   "storagetype": "shared"
+  },
+  {
+   "cpunumber": 4,
+   "cpuspeed": 2400,
+   "displaytext": "4 vCPU, 8 GB, HA",
+   "dynamicscalingenabled": true,
+   "iscustomized": false,
+   "isvolatile": false,
+   "limitcpuuse": false,
+   "memory": 8192,
+   "name": "medium-4c8g-ha",
+   "offerha": true,
+   "provisioningtype": "thin",
+   "rootdisksize": 0,
+   "storagetype": "shared"
+  }
+ ],
+ "storagepools": [
+  {
+   "clustername": "cluster1",
+   "ipaddress": "192.0.2.10",
+   "name": "primary1",
+   "path": "/export/primary",
+   "provider": "DefaultPrimary",
+   "scope": "CLUSTER",
+   "type": "NetworkFilesystem"
+  }
+ ],
+ "templates": [
+  {
+   "arch": "x86_64",
+   "displaytext": "AlmaLinux 9",
+   "format": "QCOW2",
+   "hypervisor": "KVM",
+   "isdynamicallyscalable": true,
+   "isextractable": false,
+   "isfeatured": true,
+   "ispublic": true,
+   "name": "AlmaLinux 9",
+   "ostypename": "AlmaLinux 9",
+   "passwordenabled": false,
+   "requireshvm": true,
+   "sshkeyenabled": false,
+   "url": "https://repo.almalinux.org/almalinux/9/cloud/x86_64/images/AlmaLinux-9-GenericCloud-latest.x86_64.qcow2"
+  },
+  {
+   "arch": "x86_64",
+   "displaytext": "Ubuntu 24.04 LTS",
+   "format": "QCOW2",
+   "hypervisor": "KVM",
+   "isdynamicallyscalable": true,
+   "isextractable": false,
+   "isfeatured": true,
+   "ispublic": true,
+   "name": "Ubuntu 24.04 LTS",
+   "ostypename": "Ubuntu 24.04 LTS",
+   "passwordenabled": false,
+   "requireshvm": true,
+   "sshkeyenabled": false,
+   "url": "https://cloud-images.ubuntu.com/releases/noble/release/ubuntu-24.04-server-cloudimg-amd64.img"
+  },
+  {
+   "arch": "x86_64",
+   "displaytext": "Ubuntu 26.04 LTS",
+   "format": "QCOW2",
+   "hypervisor": "KVM",
+   "isdynamicallyscalable": true,
+   "isextractable": false,
+   "isfeatured": true,
+   "ispublic": true,
+   "name": "Ubuntu 26.04 LTS",
+   "ostypename": "Ubuntu 26.04 LTS",
+   "passwordenabled": false,
+   "requireshvm": true,
+   "sshkeyenabled": false,
+   "url": "https://cloud-images.ubuntu.com/releases/resolute/release/ubuntu-26.04-server-cloudimg-amd64.img"
+  },
+  {
+   "arch": "x86_64",
+   "displaytext": "Rocky Linux 10",
+   "format": "QCOW2",
+   "hypervisor": "KVM",
+   "isdynamicallyscalable": true,
+   "isextractable": false,
+   "isfeatured": true,
+   "ispublic": true,
+   "name": "Rocky Linux 10",
+   "ostypename": "Rocky Linux 9",
+   "passwordenabled": false,
+   "requireshvm": true,
+   "sshkeyenabled": false,
+   "url": "https://dl.rockylinux.org/pub/rocky/10/images/x86_64/Rocky-10-GenericCloud-Base.latest.x86_64.qcow2"
+  },
+  {
+   "arch": "x86_64",
+   "displaytext": "Rocky Linux 9",
+   "format": "QCOW2",
+   "hypervisor": "KVM",
+   "isdynamicallyscalable": true,
+   "isextractable": false,
+   "isfeatured": true,
+   "ispublic": true,
+   "name": "Rocky Linux 9",
+   "ostypename": "Rocky Linux 9",
+   "passwordenabled": false,
+   "requireshvm": true,
+   "sshkeyenabled": false,
+   "url": "https://dl.rockylinux.org/pub/rocky/9/images/x86_64/Rocky-9-GenericCloud-Base.latest.x86_64.qcow2"
+  },
+  {
+   "arch": "x86_64",
+   "displaytext": "Debian 12",
+   "format": "QCOW2",
+   "hypervisor": "KVM",
+   "isdynamicallyscalable": true,
+   "isextractable": false,
+   "isfeatured": true,
+   "ispublic": true,
+   "name": "Debian 12",
+   "ostypename": "Debian GNU/Linux 12 (64-bit)",
+   "passwordenabled": false,
+   "requireshvm": true,
+   "sshkeyenabled": false,
+   "url": "https://gemmei.ftp.acc.umu.se/images/cloud/bookworm/latest/debian-12-genericcloud-amd64.qcow2"
+  },
+  {
+   "arch": "x86_64",
+   "displaytext": "Debian 11",
+   "format": "QCOW2",
+   "hypervisor": "KVM",
+   "isdynamicallyscalable": true,
+   "isextractable": false,
+   "isfeatured": true,
+   "ispublic": true,
+   "name": "Debian 11",
+   "ostypename": "Debian GNU/Linux 11 (64-bit)",
+   "passwordenabled": false,
+   "requireshvm": true,
+   "sshkeyenabled": false,
+   "url": "https://saimei.ftp.acc.umu.se/images/cloud/bullseye/latest/debian-11-genericcloud-amd64.qcow2"
+  },
+  {
+   "arch": "x86_64",
+   "displaytext": "Debian 13",
+   "format": "QCOW2",
+   "hypervisor": "KVM",
+   "isdynamicallyscalable": true,
+   "isextractable": false,
+   "isfeatured": true,
+   "ispublic": true,
+   "name": "Debian 13",
+   "ostypename": "Other Linux (64-bit)",
+   "passwordenabled": false,
+   "requireshvm": true,
+   "sshkeyenabled": false,
+   "url": "https://gemmei.ftp.acc.umu.se/images/cloud/trixie/latest/debian-13-genericcloud-amd64.qcow2"
+  }
+ ],
+ "zone": {
+  "details": {
+   "backup.framework.enabled": "true",
+   "backup.framework.provider.plugin": "nas",
+   "system.vm.use.local.storage": "false"
+  },
+  "dns1": "1.1.1.1",
+  "dns2": "8.8.8.8",
+  "domain": "ROOT",
+  "internaldns1": "1.1.1.1",
+  "localstorageenabled": false,
+  "name": "zone1",
+  "networktype": "Advanced",
+  "securitygroupsenabled": true
+ }
+}

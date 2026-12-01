@@ -1,0 +1,5 @@
+[cloudstack]
+name=cloudstack
+baseurl=http://download.cloudstack.org/el/10/4.23/
+enabled=1
+gpgcheck=0

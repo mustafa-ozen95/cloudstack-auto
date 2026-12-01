@@ -1,0 +1,13 @@
+[Unit]
+Description=CloudStack kullanici VM'lerini acilista geri baslat
+After=cloudstack-management.service cloudstack-agent.service libvirtd.service network-online.target
+Wants=cloudstack-management.service network-online.target
+
+[Service]
+Type=oneshot
+Environment=HOME=/root
+TimeoutStartSec=infinity
+ExecStart=/usr/local/sbin/cs-vm-autostart --restore
+
+[Install]
+WantedBy=multi-user.target

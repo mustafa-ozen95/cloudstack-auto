@@ -1,0 +1,193 @@
+#!/bin/bash
+#
+# CloudStack kullanici VM'lerini host yeniden basladiktan sonra otomatik acar.
+#
+# NEDEN GEREKLI (08.09.2026 yasandi): host kilitlendi, reboot atildi ve butun
+# siteler 25 dakika kapali kaldi. Sebep: CloudStack temiz kapanista VM'leri
+# "Stopped" isaretliyor, HA ise yalnizca COKEN hostta "Running" kalanlari geri
+# getiriyor. Stopped bir VM'i kimse baslatmiyor -- CloudStack'te kullanici
+# VM'leri icin "acilista basla" diye bir ayar yok. Yani makine acilsa bile
+# sistem elle mudahale olmadan ayaga kalkmiyordu.
+#
+# CALISMA MANTIGI
+#   --snapshot : o an Running olan VM'lerin kimliklerini dosyaya yazar.
+#                Zamanlayiciyla duzenli calisir; "olmasi gereken durum" budur.
+#   --restore  : acilista, o dosyadaki VM'lerden Stopped olanlari baslatir.
+#
+# NEDEN "tum Stopped VM'leri baslat" DEGIL: bilerek kapatilmis bir VM'i geri
+# acmak, kapatma kararini sessizce iptal etmek olurdu. Yalnizca kesintiden
+# ONCE calisan VM'ler geri getirilir.
+
+set -uo pipefail
+
+DURUM=/var/lib/cloudstack/vm-autostart.state
+KAYIT=/var/log/cs-vm-autostart.log
+CMK=/usr/bin/cmk
+BEKLE_AZAMI=40      # API icin 40 x 15sn = 10 dakika
+BASLATMA_ARASI=8    # 15.11: 20 -> 8 sn
+SSVM_AZAMI=40       # ikincil depo VM'i (s-) icin 40 x 15sn = 10 dakika
+TUR_AZAMI=4         # acilmayan VM'ler icin en cok bu kadar tur
+TUR_ARASI=20
+
+log() { printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" | tee -a "$KAYIT"; }
+
+api_hazir() {
+    "$CMK" -o json list zones >/dev/null 2>&1
+}
+
+calisan_idler() {
+    "$CMK" -o json list virtualmachines listall=true state=Running 2>/dev/null \
+        | python3 -c 'import sys,json
+try:
+    d = json.load(sys.stdin)
+except Exception:
+    sys.exit(1)
+for v in d.get("virtualmachine", []):
+    print(v["id"], v.get("name", ""))'
+}
+
+duran_idler() {
+    "$CMK" -o json list virtualmachines listall=true state=Stopped 2>/dev/null \
+        | python3 -c 'import sys,json
+try:
+    d = json.load(sys.stdin)
+except Exception:
+    sys.exit(1)
+for v in d.get("virtualmachine", []):
+    print(v["id"])'
+}
+
+anlik_goruntu() {
+    # 25.11: geri yukleme surerken VM'lerin bir kismi kapali; liste kucultulmesin
+    [ "$(systemctl is-active cs-vm-autostart.service)" = activating ] && { log "anlik goruntu ATLANDI: geri yukleme suruyor"; exit 0; }
+
+    api_hazir || { log "anlik goruntu ATLANDI: API cevap vermiyor"; exit 0; }
+
+    local cikti
+    cikti=$(calisan_idler) || { log "anlik goruntu ATLANDI: liste alinamadi"; exit 0; }
+
+    # BOS LISTEYI YAZMA. Kesinti sirasinda calisan VM yoktur; o an dosyayi
+    # ezersek "olmasi gereken durum" silinir ve acilista hicbir sey acilmaz --
+    # tam da onlemek istedigimiz seyi kalici hale getirirdik.
+    if [ -z "$cikti" ]; then
+        log "anlik goruntu ATLANDI: calisan VM yok (mevcut durum korundu)"
+        exit 0
+    fi
+
+    mkdir -p "$(dirname "$DURUM")"
+    printf '%s\n' "$cikti" > "$DURUM.yeni" && mv "$DURUM.yeni" "$DURUM"
+    log "anlik goruntu alindi: $(wc -l < "$DURUM") calisan VM"
+}
+
+# --- 06.11.2026 duzeltmesi -----------------------------------------------
+# 06.11 host COKTU (temiz kapanis yok): CloudStack VM'leri hala "Running"
+# saniyordu, eski kod yalniz Stopped olanlari acti -> 0 VM, siteler kapali.
+# Gercek durum artik host'tan (virsh) okunur: listede olup host'ta calismayan
+# her VM acilir; CloudStack onu Running saniyorsa once forced stop (yalniz DB
+# durumu sifirlanir, makinede zaten yok). Sanal router'lar da ayni sekilde.
+
+cs_alan() {  # cs_alan <list komutu argumanlari> -> "id state instancename" satirlari
+    "$CMK" -o json "$@" 2>/dev/null | python3 -c 'import sys,json
+try:
+    d = json.load(sys.stdin)
+except Exception:
+    sys.exit(1)
+for k in ("virtualmachine", "router"):
+    for v in d.get(k, []):
+        print(v["id"], v.get("state", ""), v.get("instancename") or v.get("name", ""))'
+}
+
+host_calisanlar() { virsh list --name 2>/dev/null | sed '/^$/d'; }
+
+# --- 25.11.2026 duzeltmesi -----------------------------------------------
+# VM'lerin config disk'i ikincil depo VM'ini (s-) ister; o baglanmadan acilan
+# VM "Config drive creation failed" ile dusuyordu (dns1/dns2 dahil 5 VM). Once
+# s- beklenir, yine de acilmayan sonraki turda tekrar denenir.
+
+ssvm_bekle() {
+    local i=0
+    # kayit eski kalmis olabilir: VM host'ta da calisiyor olmali
+    until host_calisanlar | grep '^s-' >/dev/null && "$CMK" -o json list hosts type=SecondaryStorageVM state=Up 2>/dev/null | grep '"name"' >/dev/null; do
+        i=$((i + 1))
+        [ "$i" -ge "$SSVM_AZAMI" ] && { log "UYARI: ikincil depo VM'i 10 dakikada baglanmadi, yine de denenecek"; return 1; }
+        sleep 15
+    done
+    log "ikincil depo VM'i bagli"
+}
+
+vm_turu() {  # host'ta calismayan VM'leri acar; acilamayan sayisi BASARISIZ, acilan ACILAN
+    local canli id durum ins ad
+    BASARISIZ=0
+    while read -r id ad <&3; do
+        [ -n "$id" ] || continue
+        read -r _ durum ins < <(cs_alan list virtualmachines listall=true id="$id") || { log "BULUNAMADI: $ad ($id)"; BASARISIZ=$((BASARISIZ + 1)); continue; }
+        # virsh cevap vermezse "kapali" sayma: calisan VM'e forced stop gider
+        canli=$(host_calisanlar) || { log "ATLANDI: $ad (virsh cevap vermiyor)"; BASARISIZ=$((BASARISIZ + 1)); continue; }
+        printf '%s
+' "$canli" | grep -qx "$ins" && continue        # host'ta zaten calisiyor
+        [ "$durum" = Destroyed ] || [ "$durum" = Expunging ] && continue
+        if ac vm "$id" "$durum" "$ins" "$ad"; then
+            ACILAN=$((ACILAN + 1)); sleep "$BASLATMA_ARASI"
+        else
+            BASARISIZ=$((BASARISIZ + 1))
+        fi
+    done 3< <(grep -E ' dns[0-9]+$' "$DURUM"; grep -vE ' dns[0-9]+$' "$DURUM")   # DNS once
+}
+
+ac() {  # ac <tur: vm|router> <id> <state> <instancename> <ad>
+    local tur=$1 id=$2 durum=$3 ins=$4 ad=$5
+    if [ "$durum" = Running ] || [ "$durum" = Starting ] || [ "$durum" = Stopping ]; then
+        "$CMK" stop "$( [ "$tur" = vm ] && echo virtualmachine || echo router )" id="$id" forced=true >/dev/null 2>&1
+    fi
+    if "$CMK" start "$( [ "$tur" = vm ] && echo virtualmachine || echo router )" id="$id" >/dev/null 2>&1; then
+        log "baslatildi: $ad ($ins, onceki durum $durum)"; return 0
+    fi
+    log "BASLATILAMADI: $ad ($ins, onceki durum $durum)"; return 1
+}
+
+geri_yukle() {
+    [ -s "$DURUM" ] || { log "geri yukleme ATLANDI: durum dosyasi yok/bos"; exit 0; }
+
+    local i=0
+    until api_hazir; do
+        i=$((i + 1))
+        [ "$i" -ge "$BEKLE_AZAMI" ] && { log "geri yukleme BASARISIZ: API 10 dakikada hazir olmadi"; exit 1; }
+        sleep 15
+    done
+    # agent baglanmadan start komutu reddedilir: host Up olana dek bekle
+    i=0
+    until "$CMK" -o json list hosts type=Routing state=Up 2>/dev/null | grep -q '"id"'; do
+        i=$((i + 1))
+        [ "$i" -ge "$BEKLE_AZAMI" ] && { log "geri yukleme BASARISIZ: host 10 dakikada Up olmadi"; exit 1; }
+        sleep 15
+    done
+    log "API ve host hazir, geri yukleme basliyor"
+
+    local canli id durum ins tur
+    ACILAN=0
+    # 1) sanal router'lar (VM aglari bunlara bagli); sistem VM'lerini (v-/s-) CloudStack kendisi acar
+    canli=$(host_calisanlar)
+    while read -r id durum ins; do
+        [ -n "$id" ] || continue
+        printf '%s\n' "$canli" | grep -qx "$ins" && continue
+        ac router "$id" "$durum" "$ins" "$ins" &   # 15.11: paralel (sirayla ~45 sn/router = 4.5 dk kayip)
+    done < <(cs_alan list routers listall=true)
+    wait
+
+    # 2) kesintiden once calisan kullanici VM'leri
+    ssvm_bekle
+    for tur in $(seq 1 "$TUR_AZAMI"); do
+        vm_turu
+        [ "$BASARISIZ" -eq 0 ] && break
+        [ "$tur" -lt "$TUR_AZAMI" ] && { log "$BASARISIZ VM acilamadi, $TUR_ARASI sn sonra tekrar (tur $tur/$TUR_AZAMI)"; sleep "$TUR_ARASI"; }
+    done
+
+    log "geri yukleme bitti: $ACILAN makine baslatildi, acilamayan $BASARISIZ"
+    [ "$BASARISIZ" -eq 0 ]
+}
+
+case "${1:-}" in
+    --snapshot) anlik_goruntu ;;
+    --restore)  geri_yukle ;;
+    *) echo "kullanim: $0 --snapshot | --restore" >&2; exit 2 ;;
+esac

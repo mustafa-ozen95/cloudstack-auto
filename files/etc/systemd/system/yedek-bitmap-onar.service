@@ -1,0 +1,7 @@
+[Unit]
+Description=Bozuk yedek bitmaplerini temizle (CloudStack NAS yedegi)
+After=libvirtd.service cloudstack-agent.service
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/yedek-bitmap-onar.sh
+TimeoutStartSec=300

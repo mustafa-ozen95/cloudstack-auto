@@ -1,0 +1,3 @@
+[mysqld]
+# 18.10.2026: CloudStack DB yalniz bu sunucudan kullanilir; aga acik olmasin.
+bind-address=127.0.0.1
