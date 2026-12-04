@@ -79,11 +79,11 @@ in_net() {  # in_net <ip> <cidr>
 ask_blocks() {  # asks the public IP blocks of the VMs -> PUBLIC_BLOCKS="cidr,gateway,start-end ..."
     local i=1 old=() net gw first last mask range blocks=""
     read -r -a old <<< "${PUBLIC_BLOCKS:-}"
-    info "Sanal makinelerin public IP bloklari (sonradan panelden de eklenir; bos = bitti):" \
-         "Public IP blocks of the VMs (more can be added later in the UI; empty = done):"
+    info "Sanal makinelerin public IP bloklari (Enter = bitti / hic yok; sonradan panelden eklenir):" \
+         "Public IP blocks of the VMs (Enter = done / none; can be added later in the UI):"
     while :; do
         local d="${old[$((i - 1))]:-}"
-        ask net "$([ $i = 1 ] && echo net || echo netopt)" "${d%%,*}" "  Blok $i (ornek 203.0.113.0/27)" "  Block $i (e.g. 203.0.113.0/27)"
+        ask net netopt "${d%%,*}" "  Blok $i (ornek 203.0.113.0/27)" "  Block $i (e.g. 203.0.113.0/27)"
         [ -z "$net" ] && break
         read -r first last mask <<< "$(net_info "$net")"
         [ "${d%%,*}" = "$net" ] && { gw=$(cut -d, -f2 <<< "$d"); range=$(cut -d, -f3 <<< "$d"); } || { gw=""; range=""; }
@@ -260,7 +260,7 @@ load_config() {
     : "${ENABLE_HOST_FIREWALL:=auto}" "${ENABLE_WATCHDOG:=auto}"
     : "${NFS_CLIENTS:=$(nfs_default)}" "${GUEST_NIC:=}" "${SYSVM_RANGE:=}" "${PUBLIC_BLOCKS:=}"
     MGMT_CIDR=$(python3 -c 'import ipaddress,sys; print(ipaddress.ip_interface(sys.argv[1]).network)' "$MGMT_IP/$PREFIX")
-    if [ -n "$PUBLIC_BLOCKS" ] && site_data_generated; then make_site_data; DATA="$SITE/data.json"; fi
+    if [ -n "$SYSVM_RANGE" ] && site_data_generated; then make_site_data; DATA="$SITE/data.json"; fi
 }
 
 site_data_generated() {  # true when there is no own site/data.json (or only the one setup generates)
@@ -293,8 +293,11 @@ for block in blocks:
     start, end = rng.split("-")
     ranges.append({"startip": start, "endip": end, "gateway": bgw,
                    "netmask": str(ipaddress.IPv4Network(net).netmask)})
-n = d["networks"][0]
-n.update(gateway=ranges[0]["gateway"], netmask=ranges[0]["netmask"], ipranges=ranges, dns1=dns[0], dns2=dns[1] or None)
+if ranges:
+    n = d["networks"][0]
+    n.update(gateway=ranges[0]["gateway"], netmask=ranges[0]["netmask"], ipranges=ranges, dns1=dns[0], dns2=dns[1] or None)
+else:
+    d["networks"] = []    # no public block yet: the shared network is created later in the UI
 tmp = dst + ".tmp"
 with open(tmp, "w") as f:
     json.dump(d, f, indent=1, sort_keys=True)
@@ -375,7 +378,8 @@ step_preflight() {
             || info "UYARI: $GUEST_NIC kablosu/baglantisi yok" "WARNING: $GUEST_NIC has no link"
     fi
     [ "$DATA" = "$SITE/data.json" ] && site_data_generated && \
-        info "sistem VM $SYSVM_RANGE, public: $PUBLIC_BLOCKS" "system VMs $SYSVM_RANGE, public: $PUBLIC_BLOCKS"
+        info "sistem VM $SYSVM_RANGE, public: ${PUBLIC_BLOCKS:-yok (sonra panelden)}" \
+             "system VMs $SYSVM_RANGE, public: ${PUBLIC_BLOCKS:-none (later in the UI)}"
     if [ -n "${SSH_CONNECTION:-}" ] && [ -z "${TMUX:-}${STY:-}" ]; then
         info "UYARI: SSH oturumu; ag adiminda baglanti kopabilir (tmux/konsol onerilir)" \
              "WARNING: SSH session; the network step may drop it (tmux/console recommended)"
