@@ -22,6 +22,11 @@ cat > "$OUT" <<'EOF'
 set -euo pipefail
 [ "$(id -u)" = 0 ] || { echo "root olarak calistirin / run as root"; exit 1; }
 DIR="${CS_KUR_DIR:-/root/cloudstack-auto}"
+# Minimal installs ship without tar (and sometimes gzip): needed to unpack the archive below.
+if ! command -v tar >/dev/null || ! command -v gzip >/dev/null; then
+    echo "tar/gzip kuruluyor / installing tar/gzip"
+    dnf -y -q install tar gzip
+fi
 mkdir -p "$DIR"
 sed '1,/^__ARCHIVE__$/d' "$0" | base64 -d | tar -xzf - -C "$DIR" --no-same-owner
 chmod 755 "$DIR/kur.sh" "$DIR/topla.sh" "$DIR/paketle.sh"
