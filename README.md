@@ -1,7 +1,8 @@
 # cloudstack-auto
 
 Single-host Apache CloudStack 4.23 installer for AlmaLinux 10: management server + KVM agent + NFS
-(primary/secondary) + MariaDB on one machine, Advanced zone with security groups. It asks a few
+(primary/secondary) + MariaDB on one machine, Advanced zone with security groups, one or two
+interfaces (management / VM traffic). It asks a few
 questions (Turkish or English), installs the host and then applies a whole CloudStack configuration
 (zone, networks, offerings, settings, security groups, roles, accounts, templates) from one JSON file.
 `topla.sh` exports that JSON from a running CloudStack, so an existing system can be rebuilt elsewhere.
@@ -24,8 +25,15 @@ or `git clone` the repository and run `./kur.sh all`.
 Steps: `preflight base network database nfs cmk zone host storage config resources hostfiles verify`.
 Every step can be re-run (existing things are skipped). Log: `/var/log/cs-kur.log`.
 
-The wizard asks: language, physical interface (numbered list), management IP, prefix, gateway,
-optional second address, DNS, NFS clients, time zone, swap, CPU speed, watchdog. Enter accepts the
+The wizard asks: language, management interface (numbered list), management IP, prefix, gateway,
+optional second address, optional second interface for the VM traffic, DNS, NFS clients, time zone,
+swap, CPU speed, watchdog. Without an own `site/data.json` it also asks a free range in the management
+network for the system VMs and the public IP blocks of the VMs (any number, each with its own
+gateway, untagged), and writes `site/data.json` from the example data with these addresses.
+
+Two interfaces: management/UI/NFS on `cloudbr0` (e.g. the local port), VM traffic (Guest + Public) on
+`cloudbr1` without an address on the host (e.g. the uplink with the public blocks). The blocks become
+IP ranges of the shared network; more can be added later under Network > shared-1 > IP ranges. Enter accepts the
 value in brackets (detected from the machine), `-` leaves a field empty. Answers go to `config.env`.
 Unattended: `cp config.env.example config.env`, edit, `./kur.sh all`.
 
@@ -54,6 +62,7 @@ not stored.
 
 ## What the host gets
 - Bridge `cloudbr0` on the chosen interface, with an automatic rollback if the gateway stops answering.
+- Optional bridge `cloudbr1` (no address) on the second interface for the VM traffic.
 - Monolithic libvirtd, repaired after `cloudstack-setup-agent` (which breaks qemu.conf, masks units and
   adds `--listen` on every run).
 - `cs-vm-autostart`: starts the VMs that were running before a host reboot (CloudStack does not).
@@ -77,6 +86,10 @@ soru sorar (Türkçe/İngilizce), hostu kurar, ardından tek bir JSON dosyasınd
 yapılandırmasını uygular. `topla.sh` çalışan bir CloudStack'ten bu JSON'u salt-okur olarak çıkarır.
 
     bash cloudstack-kur.sh all      # tek dosya; dili ve ayarları sorar, sonra kurar
+
+İki arayüz: yönetim/panel/NFS `cloudbr0` (yerel port), sanal makine trafiği `cloudbr1` (public
+blokların geldiği port, hostta IP yok). Kendi `site/data.json` yoksa sihirbaz sistem VM aralığını ve
+public IP bloklarını (istenen sayıda, her biri kendi ağ geçidiyle) sorar; sonradan panelden de eklenir.
     ./kur.sh setup                  # ayarları yeniden sor
 
 Kendi yapılandırmanız `site/` klasöründe durur (git dışı, özel depoda tutun); yoksa örnek veri

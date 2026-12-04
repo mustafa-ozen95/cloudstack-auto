@@ -4,7 +4,7 @@
 Idempotent: every resource is looked up by name first and only created when missing, so the
 script can be re-run after a failure. Needs a configured `cmk` (kur.sh does that).
 
-Usage: apply.py [--dry-run] [--data FILE] [--mgmt-ip IP] [--mgmt-cidr CIDR]
+Usage: apply.py [--dry-run] [--data FILE] [--mgmt-ip IP] [--mgmt-cidr CIDR] [--guest-label BRIDGE]
                 [--creds FILE] [--ipv6-env FILE] PHASE [PHASE...]
 Phases (in order): zone storage config offerings networks secgroups accounts templates backup | all
   zone      zone, physical network, traffic types, providers, pod, cluster
@@ -144,8 +144,11 @@ def phase_zone():
             if tt["traffictype"] in have:
                 exists("traffictype " + tt["traffictype"])
             else:
+                label = tt.get("kvmnetworklabel")
+                if ARGS.guest_label and tt["traffictype"] in ("Guest", "Public"):
+                    label = ARGS.guest_label    # VM traffic on its own bridge (second interface)
                 create(tt["traffictype"], "add", "traffictype", physicalnetworkid=pid, traffictype=tt["traffictype"],
-                       kvmnetworklabel=tt.get("kvmnetworklabel"))
+                       kvmnetworklabel=label)
         if pid == NEW or phys.get("state") != "Enabled":
             create(pn["name"] + " Enabled", "update", "physicalnetwork", id=pid, state="Enabled")
         for name in pn["providers"]:
@@ -525,6 +528,7 @@ def main():
     parser.add_argument("--verbose", "-v", action="store_true", help="also print resources that already exist")
     parser.add_argument("--mgmt-ip", help="management IP of the NEW host (replaces the collected one)")
     parser.add_argument("--mgmt-cidr", help="value for management.network.cidr")
+    parser.add_argument("--guest-label", help="KVM bridge for the Guest and Public traffic (default: from the data)")
     parser.add_argument("--api-host", help="host name/IP written into the ipv6 reader env file")
     parser.add_argument("--creds", help="file (0600) that receives generated account passwords")
     parser.add_argument("--ipv6-env", help="write API keys of ipv6-prefix-reader to this env file")

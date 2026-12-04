@@ -18,7 +18,8 @@ STEPS="preflight base network database nfs cmk zone host storage config resource
 CONFIG="$HERE/config.env"
 CREDS=/root/cloudstack-credentials.txt
 LOG=/var/log/cs-kur.log
-BRIDGE=cloudbr0
+BRIDGE=cloudbr0          # management, storage (and VM traffic when there is no second interface)
+GUEST_BRIDGE=cloudbr1    # VM (Guest + Public) traffic on GUEST_NIC, without an address on the host
 # Optional private overlay: site/data.json, site/files/, site/site.env, site/hostfiles.sh
 SITE="$HERE/site"
 SRC_MGMT_IP=""; SRC_MGMT_IP2=""; SRC_MGMT_CIDR=""; SRC_NIC=""; SITE_NFS_EXTRA=""; IPV6_ENV=""
@@ -43,7 +44,9 @@ d=json.load(sys.stdin)
 for k in sys.argv[1].split("."):
     d=d[int(k)] if isinstance(d,list) else d[k]
 print(d)' "$1"; }
-apply() { python3 "$HERE/cs/apply.py" --data "$DATA" --mgmt-ip "$MGMT_IP" --mgmt-cidr "$MGMT_CIDR" --creds "$CREDS" "$@"; }
+apply() { python3 "$HERE/cs/apply.py" --data "$DATA" --mgmt-ip "$MGMT_IP" --mgmt-cidr "$MGMT_CIDR" --creds "$CREDS" \
+              ${GUEST_NIC:+--guest-label "$GUEST_BRIDGE"} "$@"; }
+vm_bridge() { if [ -n "${GUEST_NIC:-}" ]; then printf '%s' "$GUEST_BRIDGE"; else printf '%s' "$BRIDGE"; fi; }
 
 # ----------------------------------------------------------------------------- setup wizard
 valid() {  # valid <kind> <value>
@@ -58,7 +61,48 @@ valid() {  # valid <kind> <value>
         num)    [[ "$2" =~ ^[0-9]+$ ]] ;;
         numopt) [[ "$2" =~ ^[0-9]*$ ]] ;;
         tri)    case "$2" in auto|yes|no) true ;; *) false ;; esac ;;
+        range)  python3 -c 'import ipaddress as a,sys; s,e=sys.argv[1].split("-"); assert a.IPv4Address(s)<=a.IPv4Address(e)' "$2" 2>/dev/null ;;
+        net)    [[ "$2" == */* ]] && python3 -c 'import ipaddress,sys; ipaddress.IPv4Network(sys.argv[1])' "$2" 2>/dev/null ;;
+        netopt) [ -z "$2" ] || valid net "$2" ;;
     esac
+}
+
+net_info() {  # net_info <cidr> -> "first-usable last-usable netmask"
+    python3 -c 'import ipaddress,sys; n=ipaddress.IPv4Network(sys.argv[1]); h=list(n.hosts()) or [n.network_address]
+print(h[0], h[-1], n.netmask)' "$1"
+}
+
+in_net() {  # in_net <ip> <cidr>
+    python3 -c 'import ipaddress as a,sys; sys.exit(0 if a.IPv4Address(sys.argv[1]) in a.IPv4Network(sys.argv[2], strict=False) else 1)' "$1" "$2"
+}
+
+ask_blocks() {  # asks the public IP blocks of the VMs -> PUBLIC_BLOCKS="cidr,gateway,start-end ..."
+    local i=1 old=() net gw first last mask range blocks=""
+    read -r -a old <<< "${PUBLIC_BLOCKS:-}"
+    info "Sanal makinelerin public IP bloklari (sonradan panelden de eklenir; bos = bitti):" \
+         "Public IP blocks of the VMs (more can be added later in the UI; empty = done):"
+    while :; do
+        local d="${old[$((i - 1))]:-}"
+        ask net "$([ $i = 1 ] && echo net || echo netopt)" "${d%%,*}" "  Blok $i (ornek 203.0.113.0/27)" "  Block $i (e.g. 203.0.113.0/27)"
+        [ -z "$net" ] && break
+        read -r first last mask <<< "$(net_info "$net")"
+        [ "${d%%,*}" = "$net" ] && { gw=$(cut -d, -f2 <<< "$d"); range=$(cut -d, -f3 <<< "$d"); } || { gw=""; range=""; }
+        while :; do
+            ask gw ip "${gw:-$first}" "    ag gecidi (yukari yondeki router)" "    gateway (the upstream router)"
+            in_net "$gw" "$net" && break
+            info "    $gw, $net icinde degil" "    $gw is not inside $net"
+        done
+        [ -z "$range" ] && range="$(python3 -c 'import ipaddress,sys; n=ipaddress.IPv4Network(sys.argv[1]); g=ipaddress.IPv4Address(sys.argv[2])
+h=[x for x in n.hosts() if x!=g]; print("%s-%s" % (h[0], h[-1]))' "$net" "$gw")"
+        while :; do
+            ask range range "$range" "    VM'lere dagitilacak aralik (bas-son)" "    range given to the VMs (start-end)"
+            in_net "${range%-*}" "$net" && in_net "${range#*-}" "$net" && break
+            info "    aralik $net disina tasiyor" "    the range goes outside $net"
+        done
+        blocks="$blocks${blocks:+ }$net,$gw,$range"
+        i=$((i + 1))
+    done
+    PUBLIC_BLOCKS="$blocks"
 }
 
 ask() {  # ask VAR <kind> <default> <tr> <en>  -> sets VAR
@@ -72,30 +116,34 @@ ask() {  # ask VAR <kind> <default> <tr> <en>  -> sets VAR
     done
 }
 
-ask_nic() {  # ask_nic <default> -> sets NIC; numbered menu of the physical interfaces
-    local default="$1" answer i n=0 d_num="" names=() states=() name state
+ask_nic() {  # ask_nic VAR <default> <optional 0|1> <excluded nic> <tr> <en>; numbered menu of the physical interfaces
+    local var="$1" default="$2" optional="$3" skip="$4" answer i n=0 d_num="" names=() states=() name state
     while read -r name state _; do
         name="${name%%@*}"
         [ -e "/sys/class/net/$name/device" ] || continue      # real hardware only: no VLAN, bridge, vnet
+        [ "$name" = "$skip" ] && continue
         names+=("$name"); states+=("$state")
     done < <(ip -br link | sort -V)
     [ "${#names[@]}" -gt 0 ] || die "fiziksel arayuz bulunamadi" "no physical interface found"
-    info "Kopruye baglanacak fiziksel arayuz:" "Physical interface to put into the bridge:"
+    info "$5" "$6"
     for i in "${!names[@]}"; do
         n=$((i + 1))
         [ "${names[$i]}" = "$default" ] && d_num=$n
         printf '    %d) %-12s %-8s %s\n' "$n" "${names[$i]}" "${states[$i]}" \
             "$(ip -4 -o addr show "${names[$i]}" 2>/dev/null | awk '{printf "%s ", $4}')" > /dev/tty
     done
+    [ "$optional" = 1 ] && [ -z "$d_num" ] && d_num=-
     while :; do
-        printf '  %s [%s]: ' "$(T "Numara" "Number")" "$d_num" > /dev/tty
+        printf '  %s%s [%s]: ' "$(T "Numara" "Number")" "$([ "$optional" = 1 ] && T " ('-' = yok)" " ('-' = none)")" \
+            "$d_num" > /dev/tty
         IFS= read -r answer < /dev/tty || exit 1
         answer="${answer:-$d_num}"
+        if [ "$optional" = 1 ] && [ "$answer" = - ]; then printf -v "$var" '%s' ""; return 0; fi
         if [[ "$answer" =~ ^[0-9]+$ ]] && [ "$answer" -ge 1 ] && [ "$answer" -le "${#names[@]}" ]; then
-            NIC="${names[$((answer - 1))]}"; return 0
+            printf -v "$var" '%s' "${names[$((answer - 1))]}"; return 0
         fi
         for name in "${names[@]}"; do          # the name itself is accepted too
-            if [ "$name" = "$answer" ]; then NIC="$name"; return 0; fi
+            if [ "$name" = "$answer" ]; then printf -v "$var" '%s' "$name"; return 0; fi
         done
         printf '    %s\n' "$(T "gecersiz secim, yeniden girin" "invalid choice, try again")" > /dev/tty
     done
@@ -104,7 +152,7 @@ ask_nic() {  # ask_nic <default> -> sets NIC; numbered menu of the physical inte
 step_setup() {
     [ -r /dev/tty ] || die "config.env yok ve terminal yok: config.env.example'i kopyalayip duzenleyin" \
                            "config.env is missing and there is no terminal: copy and edit config.env.example"
-    local answer d_nic d_ip d_prefix d_gw d_mhz cidr
+    local answer d_nic d_ip d_prefix d_gw d_mhz d_guest cidr
     if [ -z "$LANG_FORCED" ]; then
         printf '\nDil / Language:  1) Turkce   2) English   [%s]: ' "$([ "$UI_LANG" = en ] && echo 2 || echo 1)" > /dev/tty
         IFS= read -r answer < /dev/tty || exit 1
@@ -124,14 +172,28 @@ step_setup() {
     d_ip="${cidr%/*}"; d_prefix="${cidr#*/}"
     d_gw=$(ip -4 route show default 2>/dev/null | awk '{print $3; exit}')
     d_mhz=$(lscpu 2>/dev/null | awk -F: '/CPU max MHz/ {printf "%d", $2}')
+    d_guest=$(ip -o link show master "$GUEST_BRIDGE" 2>/dev/null | awk -F': ' '$2 !~ /^(vnet|cloud)/ {print $2; exit}' || true)
 
     say "Kurulum ayarlari (Enter = koseli parantezdeki deger, '-' = bos birak)" \
         "Installation settings (Enter = value in brackets, '-' = leave empty)"
-    ask_nic "${NIC:-$d_nic}"
+    ask_nic NIC "${NIC:-$d_nic}" 0 "" \
+        "Yonetim arayuzu ($BRIDGE: panel, NFS, host; yerel ag):" "Management interface ($BRIDGE: UI, NFS, host; local network):"
     ask MGMT_IP ip "${MGMT_IP:-$d_ip}" "Yonetim IP adresi" "Management IP address"
     ask PREFIX prefix "${PREFIX:-${d_prefix:-24}}" "Ag on eki (ornek 24)" "Network prefix length (e.g. 24)"
     ask GW ip "${GW:-$d_gw}" "Ag gecidi" "Gateway"
     ask MGMT_IP2 ipopt "${MGMT_IP2:-}" "Ikinci yonetim adresi (istege bagli)" "Second management address (optional)"
+    ask_nic GUEST_NIC "${GUEST_NIC:-$d_guest}" 1 "$NIC" \
+        "Sanal makinelerin public trafigi icin ayri arayuz ($GUEST_BRIDGE, hosta IP verilmez; yoksa '-' = hepsi $BRIDGE):" \
+        "Separate interface for the VM public traffic ($GUEST_BRIDGE, no host address; none '-' = all on $BRIDGE):"
+    if site_data_generated; then
+        while :; do
+            ask SYSVM_RANGE range "${SYSVM_RANGE:-$(sysvm_default)}" \
+                "Sistem VM'leri icin yonetim aginda BOS aralik (bas-son)" "FREE range in the management network for the system VMs (start-end)"
+            in_net "${SYSVM_RANGE%-*}" "$MGMT_IP/$PREFIX" && in_net "${SYSVM_RANGE#*-}" "$MGMT_IP/$PREFIX" && break
+            info "aralik yonetim aginin disinda" "the range is outside the management network"
+        done
+        ask_blocks
+    fi
     ask DNS dns "${DNS:-1.1.1.1,8.8.8.8}" "DNS sunuculari (virgullu)" "DNS servers (comma separated)"
     ask NFS_CLIENTS cidrs "$(nfs_default)" \
         "NFS'e izinli kaynaklar (host + sistem VM araligi)" "Sources allowed to mount NFS (host + system VM range)"
@@ -148,6 +210,13 @@ step_setup() {
     printf '\n' > /dev/tty
     info "Ozet: $NIC -> $BRIDGE  $MGMT_IP/$PREFIX${MGMT_IP2:+ + $MGMT_IP2}  gw $GW  dns $DNS" \
          "Summary: $NIC -> $BRIDGE  $MGMT_IP/$PREFIX${MGMT_IP2:+ + $MGMT_IP2}  gw $GW  dns $DNS"
+    if [ -n "$GUEST_NIC" ]; then
+        info "      $GUEST_NIC -> $GUEST_BRIDGE  (VM trafigi, IP'siz)" "         $GUEST_NIC -> $GUEST_BRIDGE  (VM traffic, no address)"
+    fi
+    [ -n "${SYSVM_RANGE:-}" ] && info "      sistem VM: $SYSVM_RANGE" "         system VMs: $SYSVM_RANGE"
+    for answer in ${PUBLIC_BLOCKS:-}; do
+        info "      public: ${answer//,/  }" "         public: ${answer//,/  }"
+    done
     printf '  %s ' "$(T "Kaydedilsin mi? [E/h]:" "Save? [Y/n]:")" > /dev/tty
     IFS= read -r answer < /dev/tty || exit 1
     case "$answer" in h|H|n|N) die "iptal edildi" "cancelled" ;; esac
@@ -159,6 +228,9 @@ UI_LANG=$UI_LANG
 NIC=$NIC
 MGMT_IP=$MGMT_IP
 MGMT_IP2=$MGMT_IP2
+GUEST_NIC=$GUEST_NIC
+SYSVM_RANGE=${SYSVM_RANGE:-}
+PUBLIC_BLOCKS="${PUBLIC_BLOCKS:-}"
 PREFIX=$PREFIX
 GW=$GW
 DNS="$DNS"
@@ -186,8 +258,48 @@ load_config() {
     : "${UI_LANG:=tr}" "${NIC:?}" "${MGMT_IP:?}" "${PREFIX:=24}" "${GW:?}" "${DNS:=1.1.1.1,8.8.8.8}" "${MGMT_IP2:=}"
     : "${TIMEZONE:=Asia/Istanbul}" "${SWAPFILE_GB:=8}" "${HOST_CPU_SPEED_MHZ:=}" "${CS_REPO_VERSION:=4.23}"
     : "${ENABLE_HOST_FIREWALL:=auto}" "${ENABLE_WATCHDOG:=auto}"
-    : "${NFS_CLIENTS:=$(nfs_default)}"
+    : "${NFS_CLIENTS:=$(nfs_default)}" "${GUEST_NIC:=}" "${SYSVM_RANGE:=}" "${PUBLIC_BLOCKS:=}"
     MGMT_CIDR=$(python3 -c 'import ipaddress,sys; print(ipaddress.ip_interface(sys.argv[1]).network)' "$MGMT_IP/$PREFIX")
+    if [ -n "$PUBLIC_BLOCKS" ] && site_data_generated; then make_site_data; DATA="$SITE/data.json"; fi
+}
+
+site_data_generated() {  # true when there is no own site/data.json (or only the one setup generates)
+    [ -f "$SITE/data.json" ] || return 0
+    python3 -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1]))["meta"].get("collected") == "kur.sh setup" else 1)' \
+        "$SITE/data.json" 2>/dev/null
+}
+
+sysvm_default() {  # 20 addresses near the end of the management network
+    python3 -c 'import ipaddress,sys; h=list(ipaddress.ip_interface(sys.argv[1]).network.hosts())
+a,b=(h[-30],h[-11]) if len(h)>=40 else (h[len(h)//2],h[-2]); print("%s-%s" % (a,b))' "$MGMT_IP/$PREFIX"
+}
+
+make_site_data() {  # site/data.json = example configuration + this machine's addresses (setup answers)
+    mkdir -p "$SITE"
+    python3 - "$HERE/cs/data.example.json" "$SITE/data.json" "$GW" "$PREFIX" "$SYSVM_RANGE" "$DNS" $PUBLIC_BLOCKS <<'PY'
+import ipaddress, json, os, sys
+src, dst, gw, prefix, sysvm, dns, blocks = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5], sys.argv[6], sys.argv[7:]
+d = json.load(open(src))
+d["meta"]["collected"] = "kur.sh setup"      # management_ip stays: apply.py swaps it for --mgmt-ip
+dns = (dns.split(",") + [""])[:2]
+d["zone"].update(dns1=dns[0], dns2=dns[1] or None, internaldns1=dns[0])
+pod = d["pods"][0]
+start, end = sysvm.split("-")
+pod.update(gateway=gw, netmask=str(ipaddress.IPv4Network("0.0.0.0/" + prefix).netmask),
+           ipranges=[{"startip": start, "endip": end}])
+ranges = []
+for block in blocks:
+    net, bgw, rng = block.split(",")
+    start, end = rng.split("-")
+    ranges.append({"startip": start, "endip": end, "gateway": bgw,
+                   "netmask": str(ipaddress.IPv4Network(net).netmask)})
+n = d["networks"][0]
+n.update(gateway=ranges[0]["gateway"], netmask=ranges[0]["netmask"], ipranges=ranges, dns1=dns[0], dns2=dns[1] or None)
+tmp = dst + ".tmp"
+with open(tmp, "w") as f:
+    json.dump(d, f, indent=1, sort_keys=True)
+os.replace(tmp, dst)
+PY
 }
 
 # ----------------------------------------------------------------------------- helpers
@@ -255,6 +367,15 @@ step_preflight() {
     info "CPU $(nproc) cekirdek, RAM $ram, / bos $disk" "CPU $(nproc) cores, RAM $ram, / free $disk"
     info "yonetim $MGMT_IP/$PREFIX ($MGMT_CIDR) gw $GW arayuz $NIC -> $BRIDGE" \
          "management $MGMT_IP/$PREFIX ($MGMT_CIDR) gw $GW interface $NIC -> $BRIDGE"
+    if [ -n "$GUEST_NIC" ]; then
+        [ "$GUEST_NIC" != "$NIC" ] || die "VM arayuzu yonetim arayuzuyle ayni: $NIC" "the VM interface is the management one: $NIC"
+        ip link show "$GUEST_NIC" >/dev/null 2>&1 || die "arayuz yok: $GUEST_NIC" "no such interface: $GUEST_NIC"
+        info "VM trafigi $GUEST_NIC -> $GUEST_BRIDGE (Guest + Public)" "VM traffic $GUEST_NIC -> $GUEST_BRIDGE (Guest + Public)"
+        [ "$(cat "/sys/class/net/$GUEST_NIC/carrier" 2>/dev/null)" = 1 ] \
+            || info "UYARI: $GUEST_NIC kablosu/baglantisi yok" "WARNING: $GUEST_NIC has no link"
+    fi
+    [ "$DATA" = "$SITE/data.json" ] && site_data_generated && \
+        info "sistem VM $SYSVM_RANGE, public: $PUBLIC_BLOCKS" "system VMs $SYSVM_RANGE, public: $PUBLIC_BLOCKS"
     if [ -n "${SSH_CONNECTION:-}" ] && [ -z "${TMUX:-}${STY:-}" ]; then
         info "UYARI: SSH oturumu; ag adiminda baglanti kopabilir (tmux/konsol onerilir)" \
              "WARNING: SSH session; the network step may drop it (tmux/console recommended)"
@@ -303,6 +424,39 @@ step_base() {
 }
 
 step_network() {
+    mgmt_bridge
+    guest_bridge
+}
+
+guest_bridge() {  # cloudbr1 on GUEST_NIC: VM traffic only, the host gets no address on it
+    [ -n "$GUEST_NIC" ] || return 0
+    say "kopru $GUEST_BRIDGE ($GUEST_NIC, VM trafigi)" "bridge $GUEST_BRIDGE ($GUEST_NIC, VM traffic)"
+    local old
+    if nmcli -t -f NAME connection show | grep -qx "$GUEST_BRIDGE"; then
+        info "$GUEST_BRIDGE zaten var (atlandi)" "$GUEST_BRIDGE already exists (skipped)"
+    else
+        nmcli -t -f GENERAL.TYPE device show "$GUEST_NIC" | grep -q 'ethernet' \
+            || die "$GUEST_NIC duz ethernet degil; kopruyu elle kurun" "$GUEST_NIC is not plain ethernet; build the bridge by hand"
+        # whatever NetworkManager had on that port (DHCP profile etc.) must not come back
+        while IFS=: read -r old _; do
+            [ -n "$old" ] || continue
+            nmcli connection modify "$old" connection.autoconnect no
+            nmcli connection down "$old" >/dev/null 2>&1 || true
+        done < <(nmcli -t -f NAME,DEVICE connection show --active | awk -F: -v n="$GUEST_NIC" '$2==n')
+        nmcli connection add type bridge con-name "$GUEST_BRIDGE" ifname "$GUEST_BRIDGE" ipv4.method disabled \
+            ipv6.method disabled bridge.stp no connection.autoconnect yes >/dev/null
+        nmcli connection add type ethernet con-name "$GUEST_BRIDGE-port1" ifname "$GUEST_NIC" master "$GUEST_BRIDGE" \
+            slave-type bridge >/dev/null
+    fi
+    nmcli connection up "$GUEST_BRIDGE" >/dev/null 2>&1 || true
+    nmcli connection up "$GUEST_BRIDGE-port1" >/dev/null 2>&1 || true
+    ip -o link show master "$GUEST_BRIDGE" | grep -q ": $GUEST_NIC[:@]" \
+        || die "$GUEST_NIC, $GUEST_BRIDGE koprusune baglanamadi" "$GUEST_NIC could not be attached to $GUEST_BRIDGE"
+    info "$GUEST_NIC -> $GUEST_BRIDGE tamam (baglanti: $(cat "/sys/class/net/$GUEST_NIC/operstate"))" \
+         "$GUEST_NIC -> $GUEST_BRIDGE done (link: $(cat "/sys/class/net/$GUEST_NIC/operstate"))"
+}
+
+mgmt_bridge() {
     say "kopru $BRIDGE" "bridge $BRIDGE"
     local addresses="$MGMT_IP/$PREFIX" old current i
     [ -n "$MGMT_IP2" ] && addresses="$addresses,$MGMT_IP2/$PREFIX"
@@ -503,7 +657,7 @@ step_host() {
         [ -n "$pw" ] || die "HOST_ROOT_PW gerekli" "HOST_ROOT_PW is required"
 
         cloudstack-setup-agent -m "$MGMT_IP" -z 1 -p 1 -c 1 -t kvm -g "$guid" \
-            --pubNic="$BRIDGE" --prvNic="$BRIDGE" --guestNic="$BRIDGE" -a >/dev/null 2>&1 || true
+            --pubNic="$(vm_bridge)" --prvNic="$BRIDGE" --guestNic="$(vm_bridge)" -a >/dev/null 2>&1 || true
         agent_props || true
         libvirt_repair || die "libvirt baslatilamadi: journalctl -u libvirtd" "libvirt did not start: journalctl -u libvirtd"
 
@@ -596,6 +750,12 @@ step_verify() {
     check "virsh baglantisi" "virsh connection"                 "timeout 10 virsh -c qemu:///system list"
     check "moduler libvirt kapali" "modular libvirt is off"     "! systemctl is-active --quiet virtqemud.socket"
     check "kopru $BRIDGE $MGMT_IP" "bridge $BRIDGE $MGMT_IP"    "ip -4 addr show $BRIDGE | grep -qF 'inet $MGMT_IP/'"
+    if [ -n "$GUEST_NIC" ]; then
+        check "kopru $GUEST_BRIDGE <- $GUEST_NIC" "bridge $GUEST_BRIDGE <- $GUEST_NIC" \
+              "ip -o link show master $GUEST_BRIDGE | grep -q ': $GUEST_NIC[:@]'"
+        check "agent VM koprusu $GUEST_BRIDGE" "agent VM bridge $GUEST_BRIDGE" \
+              "grep -qx 'guest.network.device=$GUEST_BRIDGE' /etc/cloudstack/agent/agent.properties"
+    fi
     check "NFS disa aktarim" "NFS export"                       "exportfs | grep -q /export/primary"
     check "host Up" "host Up"                                   "[ \"\$(host_state)\" = Up ]"
     check "zone Enabled + SG acik" "zone Enabled + SG on"       "cmk -o json list zones | python3 -c 'import json,sys; z=json.load(sys.stdin)[\"zone\"][0]; sys.exit(0 if z[\"allocationstate\"]==\"Enabled\" and z[\"securitygroupsenabled\"] else 1)'"
