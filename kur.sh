@@ -556,7 +556,10 @@ step_cmk() {
     api_wait
     cmk set url http://127.0.0.1:8080/client/api >/dev/null
     cmk set output json >/dev/null; cmk set asyncblock true >/dev/null; cmk set timeout 1800 >/dev/null
-    if cmk -o json list zones >/dev/null 2>&1; then
+    # A fresh cmk config already holds admin/password, so "list zones" works before the password was
+    # changed: only an API key set by this step counts as done.
+    if [ -n "$(awk -F' *= *' '$1=="apikey" && $2!="" {print "y"; exit}' ~/.cmk/config 2>/dev/null)" ] \
+       && grep -q '^CS_ADMIN_PW=' "$CREDS" 2>/dev/null && cmk -o json list zones >/dev/null 2>&1; then
         cmk sync >/dev/null 2>&1 || true     # without the API cache every call prints a warning
         info "cmk zaten yetkili (atlandi)" "cmk is already authorised (skipped)"
         return 0
