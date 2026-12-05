@@ -557,6 +557,7 @@ step_cmk() {
     cmk set url http://127.0.0.1:8080/client/api >/dev/null
     cmk set output json >/dev/null; cmk set asyncblock true >/dev/null; cmk set timeout 1800 >/dev/null
     if cmk -o json list zones >/dev/null 2>&1; then
+        cmk sync >/dev/null 2>&1 || true     # without the API cache every call prints a warning
         info "cmk zaten yetkili (atlandi)" "cmk is already authorised (skipped)"
         return 0
     fi

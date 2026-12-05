@@ -39,8 +39,12 @@ def cmk(*words, **params):
     argv = ["cmk", "-o", "json"] + list(words) + ["%s=%s" % (k, fmt(v)) for k, v in params.items() if v is not None]
     run = subprocess.run(argv, capture_output=True, text=True)
     text = run.stdout.strip()
-    if run.returncode != 0 or (run.stderr.strip() and not text and words[0] != "list"):
-        raise CmkError((run.stderr.strip() or text)[:400])
+    # cmk prints "Loaded in-built API cache..." on stderr when its cache is missing: not an error
+    errors = "\n".join(line for line in run.stderr.splitlines() if line.strip() and "API cache" not in line)
+    if run.returncode != 0 or (errors and not text and words[0] != "list"):
+        raise CmkError(" | ".join(part for part in (errors, text) if part)[:600] or "cmk exit %d" % run.returncode)
+    if text.startswith(("Loaded in-built", "🙈")):
+        raise CmkError(text[:600])
     if not text:
         return []
     try:
@@ -290,7 +294,9 @@ def phase_offerings():
                           specifyvlan=no.get("specifyvlan"), specifyipranges=no.get("specifyipranges"),
                           availability=no.get("availability"), conservemode=no.get("conservemode"),
                           ispersistent=no.get("ispersistent"), egressdefaultpolicy=no.get("egressdefaultpolicy"),
-                          internetprotocol=no.get("internetprotocol"), forvpc=no.get("forvpc"), tags=no.get("tags"))
+                          forvpc=no.get("forvpc"), tags=no.get("tags"))
+            if no["guestiptype"] == "Isolated":    # 4.23: "internetprotocol is supported only for Isolated"
+                params["internetprotocol"] = no.get("internetprotocol")
             services = no.get("services", {})
             if services:
                 params["supportedservices"] = ",".join(services)
