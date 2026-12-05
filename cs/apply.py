@@ -196,11 +196,18 @@ def phase_zone():
                              clustertype=c.get("clustertype", "CloudManaged"), arch=c.get("arch"))
         details = c.get("details", {})
         cpu, mem = details.get("cpuOvercommitRatio"), details.get("memoryOvercommitRatio")
-        live = cluster.get("resourcedetails", {})
-        if (cpu and float(live.get("cpuOvercommitRatio", 1)) != float(cpu)) or \
-           (mem and float(live.get("memoryOvercommitRatio", 1)) != float(mem)):
-            create("%s overcommit cpu=%s mem=%s" % (c["name"], cpu, mem), "update", "cluster",
-                   id=cluster.get("id", NEW), cpuovercommitratio=cpu, memoryovercommitratio=mem)
+        # 4.23 accepts updateCluster cpuovercommitratio=... and silently ignores it: the ratios are the
+        # cluster scoped settings cpu/mem.overprovisioning.factor.
+        cid = cluster.get("id", NEW)
+        for setting, value in (("cpu.overprovisioning.factor", cpu), ("mem.overprovisioning.factor", mem)):
+            if not value:
+                continue
+            if cid in (NEW, None):    # dry run of a new cluster, or its creation failed: never set it globally
+                if ARGS.dry_run:
+                    create("%s %s=%s" % (c["name"], setting, value), "update", "configuration", name=setting,
+                           value=value, clusterid=NEW)
+            else:
+                set_config(setting, value, clusterid=cid)
 
 
 # ---------------------------------------------------------------- storage

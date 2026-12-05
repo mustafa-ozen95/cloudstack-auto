@@ -785,7 +785,10 @@ step_verify() {
           "apply --dry-run all | grep -q 'created=0 changed=0 .* failed=0'"
     info "sistem VM'leri (ilk acilis 5-15 dk surer):" "system VMs (first start takes 5-15 min):"
     cmk -o json list systemvms 2>/dev/null | python3 -c 'import json,sys
-for v in json.load(sys.stdin).get("systemvm", []): print("    %s %s %s" % (v["name"], v["systemvmtype"], v["state"]))' || true
+text = sys.stdin.read().strip()
+vms = json.loads(text).get("systemvm", []) if text.startswith("{") else []
+for v in vms: print("    %s %s %s" % (v["name"], v["systemvmtype"], v["state"]))
+if not vms: print("    (yok / none: a shared network with a public IP range is needed first)")' || true
     [ "$fail" = 0 ] || die "dogrulamada hata var" "verification failed"
     info "TAMAM" "ALL GOOD"
 }
