@@ -654,11 +654,26 @@ step_host() {
         pid=$(cmk -o json list pods zoneid="$zid" | jget pod.0.id)
         cid=$(cmk -o json list clusters zoneid="$zid" | jget cluster.0.id)
         pw="${HOST_ROOT_PW:-}"
-        if [ -z "$pw" ]; then
-            read -r -s -p "  $(T "bu hostun root parolasi (addHost icin, kaydedilmez): " "root password of this host (for addHost, not stored): ")" pw < /dev/tty
-            echo
-        fi
-        [ -n "$pw" ] || die "HOST_ROOT_PW gerekli" "HOST_ROOT_PW is required"
+        # addHost only reports a wrong password after minutes: try it over SSH first, ask again.
+        for i in 1 2 3 4; do
+            if [ -z "$pw" ]; then
+                [ "$i" -le 3 ] || die "root parolasi 3 kez yanlis" "root password wrong 3 times"
+                read -r -s -p "  $(T "bu hostun root parolasi (addHost icin, kaydedilmez): " "root password of this host (for addHost, not stored): ")" pw < /dev/tty
+                echo
+                [ -n "$pw" ] || continue
+            fi
+            if SSHPASS="$pw" timeout 20 sshpass -e ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
+                    -o PubkeyAuthentication=no -o PreferredAuthentications=password -o LogLevel=ERROR \
+                    "root@$MGMT_IP" true; then
+                info "root parolasi SSH ile dogrulandi" "root password verified over SSH"
+                break
+            fi
+            [ -n "${HOST_ROOT_PW:-}" ] && die "HOST_ROOT_PW ile root@$MGMT_IP SSH girisi olmadi" \
+                                              "SSH login root@$MGMT_IP with HOST_ROOT_PW failed"
+            info "parola yanlis ya da SSH parola girisine kapali, yeniden girin" \
+                 "wrong password or SSH refuses password login, try again"
+            pw=""
+        done
 
         cloudstack-setup-agent -m "$MGMT_IP" -z 1 -p 1 -c 1 -t kvm -g "$guid" \
             --pubNic="$(vm_bridge)" --prvNic="$BRIDGE" --guestNic="$(vm_bridge)" -a >/dev/null 2>&1 || true
