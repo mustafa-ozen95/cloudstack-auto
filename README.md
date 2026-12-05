@@ -8,8 +8,10 @@ questions (Turkish or English), installs the host and then applies a whole Cloud
 `topla.sh` exports that JSON from a running CloudStack, so an existing system can be rebuilt elsewhere.
 
 **Status:** the configuration export/apply was verified against a live system (`--dry-run`: 0
-differences). `kur.sh` has passed syntax checks and partial tests only; it has NOT yet been run end to
-end on an empty machine. Read it before you trust it with a server.
+differences). `kur.sh` ran end to end on an empty AlmaLinux 10 minimal install (2026-12-05, two
+interfaces, no public block yet); the problems found there are fixed, but that run needed restarts of
+single steps, so the fixed version has not had a clean single pass yet. Read it before you trust it
+with a server.
 
 ## Quick start (new machine, as root)
     curl -LO https://raw.githubusercontent.com/mustafa-ozen95/cloudstack-auto/main/cloudstack-kur.sh
